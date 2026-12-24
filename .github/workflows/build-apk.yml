@@ -18,8 +18,15 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK (use preinstalled)
+        run: |
+          set -e
+          export ANDROID_HOME=/usr/local/lib/android/sdk
+          export ANDROID_SDK_ROOT=$ANDROID_HOME
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
+          yes | sdkmanager --sdk_root=$ANDROID_HOME --licenses > /dev/null || true
+          sdkmanager --sdk_root=$ANDROID_HOME "platforms;android-34" "build-tools;34.0.0" || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -27,6 +34,11 @@ jobs:
       - name: Create Android WebView project
         run: |
           set -e
+          if [ ! -f index.html ]; then
+            echo "Error: index.html not found in repository root."
+            exit 1
+          fi
+
           mkdir -p android-wrapper/app/src/main/java/com/aboanas56/asd1
           mkdir -p android-wrapper/app/src/main/assets
           cp index.html android-wrapper/app/src/main/assets/
