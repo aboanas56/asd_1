@@ -43,6 +43,15 @@ jobs:
           mkdir -p android-wrapper/app/src/main/assets
           cp index.html android-wrapper/app/src/main/assets/
 
+          cat << 'EOF' > android-wrapper/local.properties
+          sdk.dir=/usr/local/lib/android/sdk
+          EOF
+
+          cat << 'EOF' > android-wrapper/gradle.properties
+          org.gradle.jvmargs=-Xmx2048m
+          android.useAndroidX=true
+          EOF
+
           cat << 'EOF' > android-wrapper/settings.gradle
           rootProject.name = "asd_1"
           include ':app'
@@ -175,7 +184,7 @@ jobs:
           set -e
           cd android-wrapper
           gradle wrapper --gradle-version 8.7 --distribution-type bin --no-daemon
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
