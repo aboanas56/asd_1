@@ -4,8 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>نظام استعلام وفرز وتقارير البيانات الجمركية</title>
-  <!-- مكتبة قراءة وتصدير ملفات الإكسل -->
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
     :root {
       --primary: #1e3a5f;
@@ -233,7 +231,6 @@
 
     .print-header { display: none; }
 
-    /* تنسيق الطباعة */
     @media print {
       @page { size: landscape; margin: 10mm; }
       body { background: #fff; font-size: 10px; }
@@ -273,13 +270,11 @@
 </header>
 
 <div class="container">
-  <!-- ترويسة تظهر فقط عند الطباعة -->
   <div class="print-header">
     <h2>تقرير استعلام وفرز البيانات الجمركية</h2>
     <p id="printMeta"></p>
   </div>
 
-  <!-- رفع الملف -->
   <div class="card no-print">
     <div class="upload-area">
       <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
@@ -294,7 +289,6 @@
     </div>
   </div>
 
-  <!-- شاشة الاستعلام والمحددات -->
   <div class="card no-print" id="filterCard" style="display:none;">
     <div class="section-title">
       <span>محددات الاستعلام والفرز</span>
@@ -357,7 +351,6 @@
       </div>
     </div>
 
-    <!-- التحكم في الأعمدة الظاهرة -->
     <details style="margin-top:12px;">
       <summary style="cursor:pointer; font-size:13px; font-weight:bold; color:var(--primary);">
         إظهار / إخفاء الأعمدة في الجدول والطباعة
@@ -366,7 +359,6 @@
     </details>
   </div>
 
-  <!-- بطاقات الملخص -->
   <div class="kpi-grid" id="kpiGrid" style="display:none;">
     <div class="kpi-card">
       <div class="label">عدد السجلات</div>
@@ -402,7 +394,6 @@
     </div>
   </div>
 
-  <!-- جدول البيانات -->
   <div class="card" id="tableCard" style="display:none;">
     <div class="section-title no-print">
       <span>نتائج الاستعلام (<span id="rowCountText">0</span> صف)</span>
@@ -417,15 +408,25 @@
   </div>
 </div>
 
+<!-- مكتبة قراءة وتصدير ملفات الإكسل مؤجلة حتى لا تحجب رسم الصفحة -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+
 <script>
   let workbook = null;
-  let headers = [];        // الأسماء الفريدة للأعمدة بعد معالجة التكرار
-  let rawHeaders = [];     // الأسماء الأصلية من الإكسل
-  let visibleCols = [];    // مؤشرات الأعمدة الظاهرة
-  let allRows = [];        // جميع الصفوف
-  let filteredRows = [];   // الصفوف بعد الفلترة
+  let headers = [];
+  let rawHeaders = [];
+  let visibleCols = [];
+  let allRows = [];
+  let filteredRows = [];
 
-  // تحويل الأرقام بأمان
+  function ensureXlsxLoaded() {
+    if (typeof XLSX === "undefined") {
+      alert("تعذر تحميل مكتبة الإكسل (XLSX). تحقق من الاتصال بالإنترنت أو أعد المحاولة.");
+      return false;
+    }
+    return true;
+  }
+
   function toNum(val) {
     if (val === null || val === undefined || val === "") return 0;
     const cleaned = String(val).replace(/,/g, "").trim();
@@ -437,10 +438,9 @@
     return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
   }
 
-  // تحويل تاريخ الإكسل أو النص إلى YYYY-MM-DD
   function parseDateValue(val) {
     if (!val && val !== 0) return "";
-    if (typeof val === "number") {
+    if (typeof val === "number" && typeof XLSX !== "undefined") {
       const d = XLSX.SSF.parse_date_code(val);
       if (d) {
         const mm = String(d.m).padStart(2, "0");
@@ -449,23 +449,19 @@
       }
     }
     const s = String(val).trim();
-    // YYYY-MM-DD أو YYYY/MM/DD
     let m = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
     if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
-    // DD/MM/YYYY أو DD-MM-YYYY
     m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
     if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
     return s;
   }
 
-  // معالجة أسماء الأعمدة المكررة (مثل الفئة والوحدات الإضافية)
   function makeUniqueHeaders(arr) {
     const counts = {};
     return arr.map((h, i) => {
       const base = String(h || `عمود ${i + 1}`).trim();
       if (counts[base]) {
         counts[base]++;
-        // تمييز عمود "الفئة" باسم الضريبة التي تسبقه
         if (base === "الفئة" && i > 0) {
           return `${base} (${String(arr[i - 1] || counts[base]).trim()})`;
         }
@@ -477,7 +473,6 @@
     });
   }
 
-  // العثور على مؤشر العمود بالاسم التقريبي
   function findColIndex(keywords) {
     for (const kw of keywords) {
       const idx = headers.findIndex(h => h.replace(/\s+/g, "").includes(kw.replace(/\s+/g, "")));
@@ -486,10 +481,11 @@
     return -1;
   }
 
-  // قراءة ملف الإكسل عند اختياره
   document.getElementById("excelFile").addEventListener("change", function (e) {
     const file = e.target.files[0];
     if (!file) return;
+    if (!ensureXlsxLoaded()) return;
+
     document.getElementById("fileName").textContent = file.name;
 
     const reader = new FileReader();
@@ -513,7 +509,7 @@
   });
 
   function loadSelectedSheet() {
-    if (!workbook) return;
+    if (!workbook || !ensureXlsxLoaded()) return;
     const sheetName = document.getElementById("sheetSelect").value;
     const sheet = workbook.Sheets[sheetName];
     const rows2D = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
@@ -534,7 +530,6 @@
   }
 
   function populateControls() {
-    // قائمة المستوردين
     const impIdx = findColIndex(["اسم المستورد", "المستورد"]);
     const dlImp = document.getElementById("dl_importers");
     dlImp.innerHTML = "";
@@ -547,7 +542,6 @@
       });
     }
 
-    // قائمة العملات
     const curIdx = findColIndex(["رمز العملة", "العملة"]);
     const curSel = document.getElementById("f_currency");
     curSel.innerHTML = '<option value="">الكل</option>';
@@ -561,7 +555,6 @@
       });
     }
 
-    // خيارات الفرز
     const sortSel = document.getElementById("f_sortBy");
     sortSel.innerHTML = '<option value="">الترتيب الافتراضي</option>';
     headers.forEach((h, i) => {
@@ -571,7 +564,6 @@
       sortSel.appendChild(o);
     });
 
-    // مربعات إظهار/إخفاء الأعمدة
     const colToggles = document.getElementById("colToggles");
     colToggles.innerHTML = "";
     headers.forEach((h, i) => {
@@ -690,7 +682,7 @@
     thead.innerHTML = "<tr>" + visibleCols.map(i => `<th>${headers[i]}</th>`).join("") + "</tr>";
 
     const iDate = findColIndex(["تاريخ التسجيل", "التاريخ"]);
-    const maxDisplay = 500; // لحماية سرعة المتصفح في الملفات الضخمة جداً
+    const maxDisplay = 500;
     const rowsToShow = filteredRows.slice(0, maxDisplay);
 
     tbody.innerHTML = rowsToShow.map(row => {
@@ -701,7 +693,6 @@
       }).join("") + "</tr>";
     }).join("");
 
-    // صف الإجماليات في أسفل الجدول للأعمدة الرقمية الرئيسية
     const numericKeywords = ["عدد الطرود", "الوزن القائم", "الوزن الصافي", "القيمة بالاجنبي", "ر.جمركية", "ض.أرباح", "ض.مبيعات", "ض.ق.م", "اجمالي ر.الصنف"];
     tfoot.innerHTML = "<tr>" + visibleCols.map((i, pos) => {
       if (pos === 0) return `<td>الإجمالي</td>`;
@@ -729,6 +720,7 @@
 
   function exportFilteredExcel() {
     if (!filteredRows.length) return alert("لا توجد بيانات لتصديرها!");
+    if (!ensureXlsxLoaded()) return;
     const exportHeaders = visibleCols.map(i => headers[i]);
     const exportData = filteredRows.map(r => visibleCols.map(i => r[i]));
     const ws = XLSX.utils.aoa_to_sheet([exportHeaders, ...exportData]);
