@@ -1,84 +1,149 @@
-import pandas as pd
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>استعلام بيانات ASMT</title>
+  <style>
+    body { font-family: Tahoma, Arial, sans-serif; margin: 16px; background: #f6f7f9; color: #222; }
+    .card { background: #fff; padding: 16px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.06); margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+    input, button { padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 14px; }
+    button { background: #0f52ba; color: #fff; border: none; cursor: pointer; font-weight: bold; }
+    button.secondary { background: #555; }
+    .actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+    .table-wrap { overflow-x: auto; background: #fff; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border: 1px solid #e2e6ec; padding: 8px; text-align: right; white-space: nowrap; }
+    th { background: #eef3fa; position: sticky; top: 0; }
+    #status { margin-top: 10px; font-size: 13px; color: #444; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>استعلام سجل التصفية (ASMT)</h2>
+    <div class="grid">
+      <input id="declaration_no" placeholder="رقم البيان" />
+      <input id="goods_type" placeholder="نوع السلعة" />
+      <input id="category" placeholder="الفئة" />
+      <input id="procedure_code" placeholder="رمز الإجراء" />
+      <input id="hs_code" placeholder="البند التعريفي" />
+      <input id="importer" placeholder="اسم المستورد" />
+    </div>
+    <div class="actions">
+      <button onclick="runQuery()">بحث</button>
+      <button class="secondary" onclick="resetForm()">تفريغ الحقول</button>
+      <label style="font-size:13px;">
+        أو اختر ملف JSON محلياً:
+        <input type="file" id="jsonFile" accept=".json" onchange="loadLocalFile(event)" />
+      </label>
+    </div>
+    <div id="status">جاري تحميل البيانات...</div>
+  </div>
 
-FILE_PATH = "ASMT(6).xlsx"
-SHEET_NAME = "ASMT"
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>رقم البيان</th>
+          <th>نوع السلعة</th>
+          <th>الفئة</th>
+          <th>رمز الإجراء</th>
+          <th>البند التعريفي</th>
+          <th>اسم المستورد</th>
+          <th>تاريخ البيان</th>
+          <th>القيمة CIF</th>
+          <th>رسوم وعوائد الصنف</th>
+        </tr>
+      </thead>
+      <tbody id="resultsBody"></tbody>
+    </table>
+  </div>
 
-# الأعمدة المطلوبة حسب فهرسها الفعلي لتفادي تكرار الأسماء في الملف
-COL_MAP = {
-    56: "رقم البيان",
-    35: "نوع السلعة",
-    34: "الفئة",
-    29: "رمز الإجراء",
-    36: "البند التعريفي",
-    48: "اسم المستورد",
-    8:  "القيمة CIF",
-    4:  "رسوم وعوائد الصنف",
-    55: "تاريخ البيان",
-}
+  <script>
+    let allRows = [];
 
-def load_asmt(file_path: str = FILE_PATH, sheet_name: str = SHEET_NAME) -> pd.DataFrame:
-    df = pd.read_excel(file_path, sheet_name=sheet_name, header=2, dtype=str)
-    # إزالة الصفوف الفارغة بالكامل
-    df = df.dropna(how="all").copy()
-
-    # اختيار الأعمدة الموجودة وإعادة تسميتها
-    valid_indices = [i for i in COL_MAP if i < df.shape[1]]
-    sub = df.iloc[:, valid_indices].copy()
-    sub.columns = [COL_MAP[i] for i in valid_indices]
-
-    # تنظيف المسافات الزائدة
-    for col in sub.columns:
-        sub[col] = sub[col].fillna("").astype(str).str.strip()
-    return sub
-
-def query_asmt(
-    df: pd.DataFrame,
-    declaration_no: str | None = None,   # رقم البيان
-    goods_type: str | None = None,       # نوع السلعة (بحث جزئي)
-    category: str | None = None,         # الفئة
-    procedure_code: str | None = None,   # رمز الإجراء
-    hs_code: str | None = None,          # البند التعريفي
-    importer: str | None = None,         # اسم المستورد (بحث جزئي)
-    exact_match: bool = False,
-) -> pd.DataFrame:
-    mask = pd.Series(True, index=df.index)
-
-    filters = {
-        "رقم البيان": declaration_no,
-        "نوع السلعة": goods_type,
-        "الفئة": category,
-        "رمز الإجراء": procedure_code,
-        "البند التعريفي": hs_code,
-        "اسم المستورد": importer,
+    async function initData() {
+      try {
+        const res = await fetch("./asmt_data.json", { cache: "no-store" });
+        if (!res.ok) throw new Error("لم يتم العثور على asmt_data.json");
+        allRows = await res.json();
+        document.getElementById("status").textContent = `تم تحميل ${allRows.length} سجل.`;
+        renderRows(allRows.slice(0, 50));
+      } catch (err) {
+        document.getElementById("status").textContent =
+          "ارفع ملف asmt_data.json داخل المستودع asd_1 أو اختره من جهازك أعلاه.";
+      }
     }
 
-    for col, val in filters.items():
-        if val is not None and str(val).strip() != "":
-            target = str(val).strip()
-            if exact_match or col in ("رقم البيان", "الفئة", "رمز الإجراء"):
-                mask &= df[col].str.lower() == target.lower()
-            else:
-                mask &= df[col].str.contains(target, case=False, na=False, regex=False)
+    function loadLocalFile(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        allRows = JSON.parse(reader.result);
+        document.getElementById("status").textContent = `تم تحميل ${allRows.length} سجل من الملف المحلي.`;
+        runQuery();
+      };
+      reader.readAsText(file, "utf-8");
+    }
 
-    return df.loc[mask].copy()
+    function norm(v) {
+      return (v ?? "").toString().trim().toLowerCase();
+    }
 
-if __name__ == "__main__":
-    df_asmt = load_asmt()
+    function runQuery() {
+      const f = {
+        declaration_no: norm(document.getElementById("declaration_no").value),
+        goods_type: norm(document.getElementById("goods_type").value),
+        category: norm(document.getElementById("category").value),
+        procedure_code: norm(document.getElementById("procedure_code").value),
+        hs_code: norm(document.getElementById("hs_code").value),
+        importer: norm(document.getElementById("importer").value),
+      };
 
-    # مثال استعلام مركب (يمكن ترك أي وسيط None لتجاهله)
-    result = query_asmt(
-        df_asmt,
-        declaration_no=None,
-        goods_type="العاب نارية",
-        category=None,
-        procedure_code="4000",
-        hs_code="36041010",
-        importer=None,
-    )
+      const exactFields = new Set(["declaration_no", "category", "procedure_code"]);
+      const filtered = allRows.filter(row => {
+        for (const [k, val] of Object.entries(f)) {
+          if (!val) continue;
+          const cell = norm(row[k]);
+          if (exactFields.has(k) ? cell !== val : !cell.includes(val)) return false;
+        }
+        return true;
+      });
 
-    print(f"عدد النتائج: {len(result)}")
-    print(result.head(20).to_string(index=False))
+      document.getElementById("status").textContent = `عدد النتائج: ${filtered.length} (يُعرض حتى 200 صف)`;
+      renderRows(filtered.slice(0, 200));
+    }
 
-    # تصدير النتائج إلى Excel عند الحاجة
-    # result.to_excel("query_result.xlsx", index=False)
+    function renderRows(rows) {
+      const tbody = document.getElementById("resultsBody");
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;">لا توجد نتائج مطابقة</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map(r => `
+        <tr>
+          <td>${r.declaration_no ?? ""}</td>
+          <td>${r.goods_type ?? ""}</td>
+          <td>${r.category ?? ""}</td>
+          <td>${r.procedure_code ?? ""}</td>
+          <td>${r.hs_code ?? ""}</td>
+          <td>${r.importer ?? ""}</td>
+          <td>${r.declaration_date ?? ""}</td>
+          <td>${r.cif ?? ""}</td>
+          <td>${r.duties ?? ""}</td>
+        </tr>
+      `).join("");
+    }
 
+    function resetForm() {
+      ["declaration_no","goods_type","category","procedure_code","hs_code","importer"]
+        .forEach(id => document.getElementById(id).value = "");
+      runQuery();
+    }
+
+    initData();
+  </script>
+</body>
+</html>
