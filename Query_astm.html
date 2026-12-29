@@ -1,1 +1,84 @@
+import pandas as pd
+
+FILE_PATH = "ASMT(6).xlsx"
+SHEET_NAME = "ASMT"
+
+# الأعمدة المطلوبة حسب فهرسها الفعلي لتفادي تكرار الأسماء في الملف
+COL_MAP = {
+    56: "رقم البيان",
+    35: "نوع السلعة",
+    34: "الفئة",
+    29: "رمز الإجراء",
+    36: "البند التعريفي",
+    48: "اسم المستورد",
+    8:  "القيمة CIF",
+    4:  "رسوم وعوائد الصنف",
+    55: "تاريخ البيان",
+}
+
+def load_asmt(file_path: str = FILE_PATH, sheet_name: str = SHEET_NAME) -> pd.DataFrame:
+    df = pd.read_excel(file_path, sheet_name=sheet_name, header=2, dtype=str)
+    # إزالة الصفوف الفارغة بالكامل
+    df = df.dropna(how="all").copy()
+
+    # اختيار الأعمدة الموجودة وإعادة تسميتها
+    valid_indices = [i for i in COL_MAP if i < df.shape[1]]
+    sub = df.iloc[:, valid_indices].copy()
+    sub.columns = [COL_MAP[i] for i in valid_indices]
+
+    # تنظيف المسافات الزائدة
+    for col in sub.columns:
+        sub[col] = sub[col].fillna("").astype(str).str.strip()
+    return sub
+
+def query_asmt(
+    df: pd.DataFrame,
+    declaration_no: str | None = None,   # رقم البيان
+    goods_type: str | None = None,       # نوع السلعة (بحث جزئي)
+    category: str | None = None,         # الفئة
+    procedure_code: str | None = None,   # رمز الإجراء
+    hs_code: str | None = None,          # البند التعريفي
+    importer: str | None = None,         # اسم المستورد (بحث جزئي)
+    exact_match: bool = False,
+) -> pd.DataFrame:
+    mask = pd.Series(True, index=df.index)
+
+    filters = {
+        "رقم البيان": declaration_no,
+        "نوع السلعة": goods_type,
+        "الفئة": category,
+        "رمز الإجراء": procedure_code,
+        "البند التعريفي": hs_code,
+        "اسم المستورد": importer,
+    }
+
+    for col, val in filters.items():
+        if val is not None and str(val).strip() != "":
+            target = str(val).strip()
+            if exact_match or col in ("رقم البيان", "الفئة", "رمز الإجراء"):
+                mask &= df[col].str.lower() == target.lower()
+            else:
+                mask &= df[col].str.contains(target, case=False, na=False, regex=False)
+
+    return df.loc[mask].copy()
+
+if __name__ == "__main__":
+    df_asmt = load_asmt()
+
+    # مثال استعلام مركب (يمكن ترك أي وسيط None لتجاهله)
+    result = query_asmt(
+        df_asmt,
+        declaration_no=None,
+        goods_type="العاب نارية",
+        category=None,
+        procedure_code="4000",
+        hs_code="36041010",
+        importer=None,
+    )
+
+    print(f"عدد النتائج: {len(result)}")
+    print(result.head(20).to_string(index=False))
+
+    # تصدير النتائج إلى Excel عند الحاجة
+    # result.to_excel("query_result.xlsx", index=False)
 
